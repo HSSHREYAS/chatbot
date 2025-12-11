@@ -1,54 +1,57 @@
 /**
- * API service for Gemini integration
+ * API utilities for Karnataka Census Chatbot
+ * Handles Gemini API calls through backend proxy with bilingual support
  */
 
-const API_BASE = '/api';
+const API_BASE_URL = 'http://localhost:3001';
 
 /**
- * Call Gemini API through backend proxy
- * @param {string} prompt - User prompt
- * @param {Array} retrievedFacts - Top 5 facts from local search
+ * Check if the API server is healthy
+ * @returns {Promise<boolean>} API availability status
+ */
+export async function checkAPIHealth() {
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/health`);
+        if (response.ok) {
+            const data = await response.json();
+            return data.geminiConfigured === true;
+        }
+        return false;
+    } catch (error) {
+        console.error('API health check failed:', error);
+        return false;
+    }
+}
+
+/**
+ * Call Gemini API through backend proxy with language support
+ * @param {string} prompt - User query
+ * @param {Array} retrievedFacts - Census facts from local search
+ * @param {string} language - 'en' for English or 'kn' for Kannada
  * @returns {Promise<Object>} API response
  */
-export async function callGeminiAPI(prompt, retrievedFacts) {
+export async function callGeminiAPI(prompt, retrievedFacts = [], language = 'en') {
     try {
-        const response = await fetch(`${API_BASE}/gemini`, {
+        const response = await fetch(`${API_BASE_URL}/api/gemini`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
                 prompt,
-                retrievedFacts: retrievedFacts.slice(0, 5) // Limit to top 5 facts
+                retrievedFacts,
+                language // Pass language to backend
             })
         });
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to call Gemini API');
+            throw new Error(error.message || 'API request failed');
         }
 
         return await response.json();
     } catch (error) {
-        console.error('Gemini API Error:', error);
+        console.error('Gemini API call failed:', error);
         throw error;
-    }
-}
-
-/**
- * Check if backend API is available
- * @returns {Promise<boolean>}
- */
-export async function checkAPIHealth() {
-    try {
-        const response = await fetch(`${API_BASE}/health`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json'
-            }
-        });
-        return response.ok;
-    } catch (error) {
-        return false;
     }
 }

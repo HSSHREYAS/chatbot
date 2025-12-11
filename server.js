@@ -1,6 +1,6 @@
 /**
  * Express server for Karnataka Census Chatbot
- * Handles Gemini API proxy requests
+ * Handles Gemini API proxy requests with bilingual support
  */
 
 import express from 'express';
@@ -33,13 +33,13 @@ app.get('/api/health', (req, res) => {
 });
 
 /**
- * Gemini API proxy endpoint
+ * Gemini API proxy endpoint with bilingual support
  * POST /api/gemini
- * Body: { prompt: string, retrievedFacts: array }
+ * Body: { prompt: string, retrievedFacts: array, language: 'en' | 'kn' }
  */
 app.post('/api/gemini', async (req, res) => {
     try {
-        const { prompt, retrievedFacts } = req.body;
+        const { prompt, retrievedFacts, language = 'en' } = req.body;
 
         if (!prompt) {
             return res.status(400).json({
@@ -60,8 +60,10 @@ app.post('/api/gemini', async (req, res) => {
             ? `\n\nHere is the relevant Census 2011 data for Karnataka:\n${JSON.stringify(retrievedFacts.slice(0, 5), null, 2)}`
             : '';
 
-        // Enhanced system prompt for intelligent census responses
-        const systemPrompt = `You are an expert assistant for Karnataka Census 2011 data. Your role is to provide accurate, insightful, and well-formatted answers about demographic data.
+        // Language-specific system prompts
+        const isKannada = language === 'kn';
+
+        const systemPromptEN = `You are an expert assistant for Karnataka Census 2011 data. Your role is to provide accurate, insightful, and well-formatted answers about demographic data.
 
 IMPORTANT RULES:
 1. ONLY use the census data provided in the context - do not make up statistics
@@ -71,23 +73,44 @@ IMPORTANT RULES:
 5. If data is not available, say so clearly
 6. Be concise but comprehensive
 7. Include relevant comparisons (e.g., compare to state average)
-8. Explain what metrics like "sex ratio" mean if asking about them
 
 When presenting data:
 - Use tables for comparisons
 - Use bullet points for lists
-- Bold important numbers
-- Add context (e.g., "which is above/below state average")`;
+- Bold important numbers`;
+
+        const systemPromptKN = `ನೀವು ಕರ್ನಾಟಕ ಜನಗಣತಿ 2011 ಡೇಟಾಗೆ ತಜ್ಞ ಸಹಾಯಕರಾಗಿದ್ದೀರಿ. ಜನಸಂಖ್ಯಾಶಾಸ್ತ್ರೀಯ ಡೇಟಾ ಬಗ್ಗೆ ನಿಖರ, ಒಳನೋಟವುಳ್ಳ ಮತ್ತು ಚೆನ್ನಾಗಿ ಫಾರ್ಮ್ಯಾಟ್ ಮಾಡಿದ ಉತ್ತರಗಳನ್ನು ಕನ್ನಡದಲ್ಲಿ ನೀಡುವುದು ನಿಮ್ಮ ಪಾತ್ರ.
+
+ಮಹತ್ವದ ನಿಯಮಗಳು:
+1. ಕೇವಲ ಸಂದರ್ಭದಲ್ಲಿ ಒದಗಿಸಲಾದ ಜನಗಣತಿ ಡೇಟಾವನ್ನು ಮಾತ್ರ ಬಳಸಿ - ಅಂಕಿಅಂಶಗಳನ್ನು ಕಲ್ಪಿಸಬೇಡಿ
+2. ಸಂಖ್ಯೆಗಳನ್ನು ಭಾರತೀಯ ಶೈಲಿಯಲ್ಲಿ ಫಾರ್ಮ್ಯಾಟ್ ಮಾಡಿ (ಉದಾ. 61,09,529 ಲಕ್ಷಗಳಿಗೆ, 6.1 ಕೋಟಿ)
+3. ಉತ್ತಮ ಓದುವಿಕೆಗಾಗಿ markdown ಫಾರ್ಮ್ಯಾಟಿಂಗ್ ಬಳಸಿ
+4. ಸಂಬಂಧಿತವಾದಾಗ ಒಳನೋಟಗಳು ಮತ್ತು ಹೋಲಿಕೆಗಳನ್ನು ಒದಗಿಸಿ
+5. ಡೇಟಾ ಲಭ್ಯವಿಲ್ಲದಿದ್ದರೆ, ಸ್ಪಷ್ಟವಾಗಿ ಹೇಳಿ
+6. ಸಂಕ್ಷಿಪ್ತವಾಗಿ ಆದರೆ ಸಮಗ್ರವಾಗಿ ಇರಿ
+
+ಎಲ್ಲಾ ಪ್ರತಿಕ್ರಿಯೆಗಳು ಕನ್ನಡದಲ್ಲಿ ಇರಬೇಕು.
+
+ಡೇಟಾ ಪ್ರಸ್ತುತಪಡಿಸುವಾಗ:
+- ಹೋಲಿಕೆಗಳಿಗೆ ಕೋಷ್ಟಕಗಳನ್ನು ಬಳಸಿ
+- ಪಟ್ಟಿಗಳಿಗೆ ಬುಲೆಟ್ ಪಾಯಿಂಟ್‌ಗಳನ್ನು ಬಳಸಿ
+- ಪ್ರಮುಖ ಸಂಖ್ಯೆಗಳನ್ನು ಬೋಲ್ಡ್ ಮಾಡಿ`;
+
+        const systemPrompt = isKannada ? systemPromptKN : systemPromptEN;
+        const languageInstruction = isKannada
+            ? '\n\nIMPORTANT: Respond ENTIRELY in Kannada (ಕನ್ನಡ). Use Kannada script for all text including numbers can be in digits.'
+            : '';
 
         // Full prompt with context
-        const fullPrompt = `${systemPrompt}\n\nUser Question: ${prompt}${factsContext}\n\nProvide a helpful, accurate response based on the census data above.`;
+        const fullPrompt = `${systemPrompt}${languageInstruction}\n\nUser Question: ${prompt}${factsContext}\n\nProvide a helpful, accurate response${isKannada ? ' in Kannada' : ''} based on the census data above.`;
 
         // Call Google AI API with model fallback
         const response = await callGoogleAI(fullPrompt);
 
         res.json({
             response,
-            source: 'gemini'
+            source: 'gemini',
+            language
         });
 
     } catch (error) {
@@ -171,6 +194,7 @@ app.listen(PORT, () => {
 
     if (GOOGLE_API_KEY) {
         console.log(`✅ Gemini API configured (using gemini-2.5-flash/pro)`);
+        console.log(`🌐 Bilingual support: English & Kannada`);
     } else {
         console.log('⚠️  Gemini API not configured - running in offline mode');
     }

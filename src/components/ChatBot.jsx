@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MessageSquare, Send, Bot, User, Settings, Sparkles, Database, X, AlertTriangle, Info } from 'lucide-react';
+import { MessageSquare, Send, Bot, User, Settings, Sparkles, Database, X, AlertTriangle, Info, Globe } from 'lucide-react';
 import { marked } from 'marked';
 import './ChatBot.css';
 
@@ -7,6 +7,7 @@ import './ChatBot.css';
 import { initializeSearch, searchCensusData, generateFacts } from '../utils/search';
 import { parseQuery, generateTemplateResponse } from '../utils/nlp';
 import { callGeminiAPI, checkAPIHealth } from '../utils/api';
+import { kannadaTranslations } from '../utils/translations';
 
 // Import components
 import QuickActions from './QuickActions';
@@ -24,18 +25,13 @@ const ChatBot = () => {
     const [apiAvailable, setApiAvailable] = useState(false);
     const [showConsentModal, setShowConsentModal] = useState(false);
     const [showQuickActions, setShowQuickActions] = useState(true);
+    const [language, setLanguage] = useState('en'); // 'en' or 'kn'
     const messagesEndRef = useRef(null);
 
-    // Initialize search on mount
-    useEffect(() => {
-        initializeSearch(censusData);
-        checkAPIHealth().then(setApiAvailable);
+    const isKannada = language === 'kn';
 
-        // Add welcome message
-        setMessages([{
-            id: Date.now(),
-            type: 'bot',
-            content: `# 🏛️ Karnataka Census 2011 Assistant
+    // Welcome messages
+    const welcomeEN = `# 🏛️ Karnataka Census 2011 Assistant
 
 Welcome! I'm your AI-powered guide to Karnataka's Census 2011 data.
 
@@ -52,11 +48,34 @@ Welcome! I'm your AI-powered guide to Karnataka's Census 2011 data.
 Use the buttons below or type your question!
 
 ---
-*Data Source: Census of India 2011 • [karnataka.census.gov.in](https://karnataka.census.gov.in)*`,
+*Data Source: Census of India 2011 • [karnataka.census.gov.in](https://karnataka.census.gov.in)*`;
+
+    const welcomeKN = kannadaTranslations.welcome;
+
+    // Initialize search on mount
+    useEffect(() => {
+        initializeSearch(censusData);
+        checkAPIHealth().then(setApiAvailable);
+
+        // Add welcome message
+        setMessages([{
+            id: Date.now(),
+            type: 'bot',
+            content: welcomeEN,
             timestamp: new Date(),
             source: 'local'
         }]);
     }, []);
+
+    // Update welcome message when language changes
+    useEffect(() => {
+        if (messages.length === 1 && messages[0].type === 'bot') {
+            setMessages([{
+                ...messages[0],
+                content: isKannada ? welcomeKN : welcomeEN
+            }]);
+        }
+    }, [language]);
 
     // Auto-scroll to bottom
     useEffect(() => {
@@ -84,9 +103,12 @@ Use the buttons below or type your question!
         setShowConsentModal(false);
     };
 
+    const handleLanguageToggle = () => {
+        setLanguage(prev => prev === 'en' ? 'kn' : 'en');
+    };
+
     const handleQuickQuery = (query) => {
         setInput(query);
-        // Trigger submit
         setTimeout(() => {
             document.querySelector('.send-button')?.click();
         }, 100);
@@ -109,30 +131,28 @@ Use the buttons below or type your question!
         setIsLoading(true);
 
         try {
-            // Parse the query to extract entities
             const parsedQuery = parseQuery(queryText);
-
-            // Search local data using extracted places for better matching
             const searchResults = searchCensusData(queryText, 10, parsedQuery.places);
 
             let response;
             let source = 'local';
 
             if (geminiEnabled && geminiConsent && apiAvailable) {
-                // Use Gemini for enhanced response
                 try {
                     const facts = generateFacts(searchResults);
-                    const geminiResult = await callGeminiAPI(queryText, facts);
+                    // Pass language to Gemini API
+                    const geminiResult = await callGeminiAPI(queryText, facts, language);
                     response = geminiResult.response;
                     source = 'gemini';
                 } catch (error) {
                     console.error('Gemini error, falling back to local:', error);
-                    response = generateTemplateResponse(parsedQuery, searchResults, censusData);
-                    response += '\n\n*⚠️ Gemini unavailable, using local response.*';
+                    response = generateTemplateResponse(parsedQuery, searchResults, censusData, language);
+                    response += isKannada
+                        ? '\n\n*⚠️ ಜೆಮಿನಿ ಲಭ್ಯವಿಲ್ಲ, ಸ್ಥಳೀಯ ಪ್ರತಿಕ್ರಿಯೆ ಬಳಸಲಾಗುತ್ತಿದೆ.*'
+                        : '\n\n*⚠️ Gemini unavailable, using local response.*';
                 }
             } else {
-                // Use local template-based response with full data context
-                response = generateTemplateResponse(parsedQuery, searchResults, censusData);
+                response = generateTemplateResponse(parsedQuery, searchResults, censusData, language);
             }
 
             const botMessage = {
@@ -150,7 +170,9 @@ Use the buttons below or type your question!
             const errorMessage = {
                 id: Date.now() + 1,
                 type: 'bot',
-                content: "Sorry, I encountered an error processing your request. Please try again.",
+                content: isKannada
+                    ? "ಕ್ಷಮಿಸಿ, ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸುವಲ್ಲಿ ದೋಷ ಉಂಟಾಗಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+                    : "Sorry, I encountered an error processing your request. Please try again.",
                 timestamp: new Date(),
                 source: 'error'
             };
@@ -164,22 +186,12 @@ Use the buttons below or type your question!
         const html = marked(message.content);
 
         return (
-            <div
-                key={message.id}
-                className={`message ${message.type}`}
-            >
+            <div key={message.id} className={`message ${message.type}`}>
                 <div className="message-avatar">
-                    {message.type === 'user' ? (
-                        <User size={20} />
-                    ) : (
-                        <Bot size={20} />
-                    )}
+                    {message.type === 'user' ? <User size={20} /> : <Bot size={20} />}
                 </div>
                 <div className="message-content">
-                    <div
-                        className="message-text"
-                        dangerouslySetInnerHTML={{ __html: html }}
-                    />
+                    <div className="message-text" dangerouslySetInnerHTML={{ __html: html }} />
                     <div className="message-meta">
                         <span className="message-time">
                             {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -204,23 +216,34 @@ Use the buttons below or type your question!
                 <div className="header-logo">
                     <MessageSquare size={28} />
                     <div>
-                        <h1>Karnataka Census 2011</h1>
-                        <p>Official Census Data Explorer</p>
+                        <h1>{isKannada ? 'ಕರ್ನಾಟಕ ಜನಗಣತಿ 2011' : 'Karnataka Census 2011'}</h1>
+                        <p>{isKannada ? 'ಅಧಿಕೃತ ಜನಗಣತಿ ಡೇಟಾ ಎಕ್ಸ್‌ಪ್ಲೋರರ್' : 'Official Census Data Explorer'}</p>
                     </div>
                 </div>
-                <button
-                    className="settings-button"
-                    onClick={() => setShowSettings(!showSettings)}
-                >
-                    <Settings size={24} />
-                </button>
+                <div className="header-actions">
+                    {/* Language Toggle */}
+                    <button
+                        className={`language-toggle ${isKannada ? 'kannada' : 'english'}`}
+                        onClick={handleLanguageToggle}
+                        title="Switch Language"
+                    >
+                        <Globe size={18} />
+                        <span>{isKannada ? 'ಕನ್ನಡ' : 'EN'}</span>
+                    </button>
+                    <button
+                        className="settings-button"
+                        onClick={() => setShowSettings(!showSettings)}
+                    >
+                        <Settings size={24} />
+                    </button>
+                </div>
             </header>
 
             {/* Settings Panel */}
             {showSettings && (
                 <div className="settings-panel">
                     <div className="settings-header">
-                        <h3>Settings</h3>
+                        <h3>{isKannada ? 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು' : 'Settings'}</h3>
                         <button onClick={() => setShowSettings(false)}>
                             <X size={20} />
                         </button>
@@ -230,8 +253,8 @@ Use the buttons below or type your question!
                             <div className="setting-info">
                                 <Sparkles size={20} />
                                 <div>
-                                    <h4>Enable Gemini AI</h4>
-                                    <p>Use Google Gemini 2.5 for enhanced responses</p>
+                                    <h4>{isKannada ? 'ಜೆಮಿನಿ AI ಸಕ್ರಿಯಗೊಳಿಸಿ' : 'Enable Gemini AI'}</h4>
+                                    <p>{isKannada ? 'ಉತ್ತಮ ಪ್ರತಿಕ್ರಿಯೆಗಳಿಗಾಗಿ Google Gemini 2.5 ಬಳಸಿ' : 'Use Google Gemini 2.5 for enhanced responses'}</p>
                                 </div>
                             </div>
                             <label className="toggle-switch">
@@ -247,22 +270,13 @@ Use the buttons below or type your question!
                         {!apiAvailable && (
                             <div className="setting-warning">
                                 <AlertTriangle size={16} />
-                                <span>Backend server not available. Running in offline mode.</span>
-                            </div>
-                        )}
-                        {apiAvailable && geminiEnabled && (
-                            <div className="setting-item info">
-                                <Sparkles size={20} />
-                                <p>
-                                    <strong>Gemini Active:</strong> Using gemini-2.5-flash for intelligent responses with context.
-                                </p>
+                                <span>{isKannada ? 'ಬ್ಯಾಕೆಂಡ್ ಸರ್ವರ್ ಲಭ್ಯವಿಲ್ಲ. ಆಫ್‌ಲೈನ್ ಮೋಡ್‌ನಲ್ಲಿ ಚಾಲನೆಯಲ್ಲಿದೆ.' : 'Backend server not available. Running in offline mode.'}</span>
                             </div>
                         )}
                         <div className="setting-item info">
                             <Info size={20} />
                             <p>
-                                <strong>Data Coverage:</strong> 30 districts, Total/Rural/Urban breakdowns,
-                                Population, Literacy, SC/ST, Workers data from Census 2011.
+                                <strong>{isKannada ? 'ಡೇಟಾ ವ್ಯಾಪ್ತಿ:' : 'Data Coverage:'}</strong> {isKannada ? '30 ಜಿಲ್ಲೆಗಳು, ಒಟ್ಟು/ಗ್ರಾಮೀಣ/ನಗರ ವಿಭಜನೆ, ಜನಸಂಖ್ಯೆ, ಸಾಕ್ಷರತೆ, ಪ.ಜಾ/ಪ.ಪಂ, ಕಾರ್ಮಿಕರ ಡೇಟಾ - ಜನಗಣತಿ 2011' : '30 districts, Total/Rural/Urban breakdowns, Population, Literacy, SC/ST, Workers data from Census 2011.'}
                             </p>
                         </div>
                     </div>
@@ -275,35 +289,30 @@ Use the buttons below or type your question!
                     <div className="consent-modal">
                         <div className="modal-header">
                             <Sparkles size={24} />
-                            <h2>Enable Gemini AI</h2>
+                            <h2>{isKannada ? 'ಜೆಮಿನಿ AI ಸಕ್ರಿಯಗೊಳಿಸಿ' : 'Enable Gemini AI'}</h2>
                         </div>
                         <div className="modal-content">
                             <p>
-                                Enabling Gemini AI will send your queries and relevant census data
-                                to Google's servers for intelligent processing.
+                                {isKannada
+                                    ? 'ಜೆಮಿನಿ AI ಅನ್ನು ಸಕ್ರಿಯಗೊಳಿಸುವುದರಿಂದ ನಿಮ್ಮ ಪ್ರಶ್ನೆಗಳನ್ನು Google ಸರ್ವರ್‌ಗಳಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.'
+                                    : 'Enabling Gemini AI will send your queries and relevant census data to Google\'s servers for intelligent processing.'}
                             </p>
                             <ul>
-                                <li>Your questions will be sent to Google Gemini 2.5 API</li>
-                                <li>Only top 5 relevant facts are shared (not the entire dataset)</li>
-                                <li>Responses include AI-generated insights and comparisons</li>
+                                <li>{isKannada ? 'ನಿಮ್ಮ ಪ್ರಶ್ನೆಗಳನ್ನು Google Gemini 2.5 API ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ' : 'Your questions will be sent to Google Gemini 2.5 API'}</li>
+                                <li>{isKannada ? 'ಕೇವಲ ಅಗ್ರ 5 ಸಂಬಂಧಿತ ಅಂಶಗಳನ್ನು ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ' : 'Only top 5 relevant facts are shared (not the entire dataset)'}</li>
+                                <li>{isKannada ? 'AI-ರಚಿತ ಒಳನೋಟಗಳೊಂದಿಗೆ ಪ್ರತಿಕ್ರಿಯೆಗಳು ಸೇರಿವೆ' : 'Responses include AI-generated insights and comparisons'}</li>
                             </ul>
                             <p className="warning">
                                 <AlertTriangle size={16} />
-                                By enabling, you consent to external data processing.
+                                {isKannada ? 'ಸಕ್ರಿಯಗೊಳಿಸುವ ಮೂಲಕ, ಬಾಹ್ಯ ಡೇಟಾ ಪ್ರಕ್ರಿಯೆಗೆ ನೀವು ಒಪ್ಪಿಗೆ ನೀಡುತ್ತೀರಿ.' : 'By enabling, you consent to external data processing.'}
                             </p>
                         </div>
                         <div className="modal-actions">
-                            <button
-                                className="btn-secondary"
-                                onClick={() => setShowConsentModal(false)}
-                            >
-                                Stay Offline
+                            <button className="btn-secondary" onClick={() => setShowConsentModal(false)}>
+                                {isKannada ? 'ಆಫ್‌ಲೈನ್ ಇರಿ' : 'Stay Offline'}
                             </button>
-                            <button
-                                className="btn-primary"
-                                onClick={handleConsentAccept}
-                            >
-                                Enable Gemini
+                            <button className="btn-primary" onClick={handleConsentAccept}>
+                                {isKannada ? 'ಜೆಮಿನಿ ಸಕ್ರಿಯಗೊಳಿಸಿ' : 'Enable Gemini'}
                             </button>
                         </div>
                     </div>
@@ -314,9 +323,8 @@ Use the buttons below or type your question!
             <div className="messages-container">
                 {messages.map(renderMessage)}
 
-                {/* Quick Actions - shown after welcome message */}
                 {showQuickActions && messages.length === 1 && (
-                    <QuickActions onQueryClick={handleQuickQuery} />
+                    <QuickActions onQueryClick={handleQuickQuery} language={language} />
                 )}
 
                 {isLoading && (
@@ -343,7 +351,7 @@ Use the buttons below or type your question!
                         type="text"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
-                        placeholder="Ask about Karnataka Census 2011..."
+                        placeholder={isKannada ? 'ಕರ್ನಾಟಕ ಜನಗಣತಿ 2011 ಬಗ್ಗೆ ಕೇಳಿ...' : 'Ask about Karnataka Census 2011...'}
                         disabled={isLoading}
                     />
                     <button
@@ -359,12 +367,12 @@ Use the buttons below or type your question!
                         {geminiEnabled ? (
                             <>
                                 <Sparkles size={14} />
-                                Gemini 2.5 Active
+                                {isKannada ? 'ಜೆಮಿನಿ 2.5 ಸಕ್ರಿಯ' : 'Gemini 2.5 Active'}
                             </>
                         ) : (
                             <>
                                 <Database size={14} />
-                                Offline Mode
+                                {isKannada ? 'ಆಫ್‌ಲೈನ್ ಮೋಡ್' : 'Offline Mode'}
                             </>
                         )}
                     </span>

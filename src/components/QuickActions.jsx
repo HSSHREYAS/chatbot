@@ -5,51 +5,61 @@ import {
 } from 'lucide-react';
 
 /**
- * Quick Actions and Resource Links Component
- * Provides one-click access to common queries and external resources
+ * Quick Actions and Resource Links Component with bilingual support
  */
-const QuickActions = ({ onQueryClick }) => {
-    const quickQueries = [
+const QuickActions = ({ onQueryClick, language = 'en' }) => {
+    const isKannada = language === 'kn';
+
+    const quickQueriesEN = [
         { icon: Users, label: 'State Population', query: 'What is the total population of Karnataka?' },
         { icon: TrendingUp, label: 'Highest Literacy', query: 'Which district has the highest literacy rate?' },
         { icon: BarChart3, label: 'Compare Districts', query: 'Compare Bangalore and Mysore population' },
         { icon: Building2, label: 'Urban vs Rural', query: 'Show rural vs urban population in Karnataka' },
     ];
 
+    const quickQueriesKN = [
+        { icon: Users, label: 'ರಾಜ್ಯ ಜನಸಂಖ್ಯೆ', query: 'ಕರ್ನಾಟಕದ ಒಟ್ಟು ಜನಸಂಖ್ಯೆ ಎಷ್ಟು?' },
+        { icon: TrendingUp, label: 'ಅತ್ಯಧಿಕ ಸಾಕ್ಷರತೆ', query: 'ಯಾವ ಜಿಲ್ಲೆಯಲ್ಲಿ ಅತಿ ಹೆಚ್ಚು ಸಾಕ್ಷರತಾ ದರ ಇದೆ?' },
+        { icon: BarChart3, label: 'ಜಿಲ್ಲೆಗಳ ಹೋಲಿಕೆ', query: 'ಬೆಂಗಳೂರು ಮತ್ತು ಮೈಸೂರು ಹೋಲಿಸಿ' },
+        { icon: Building2, label: 'ಗ್ರಾಮೀಣ vs ನಗರ', query: 'ಕರ್ನಾಟಕದಲ್ಲಿ ಗ್ರಾಮೀಣ ಮತ್ತು ನಗರ ಜನಸಂಖ್ಯೆ ತೋರಿಸಿ' },
+    ];
+
+    const quickQueries = isKannada ? quickQueriesKN : quickQueriesEN;
+
     const resources = [
         {
             icon: Users,
-            label: 'Population Finder',
+            label: isKannada ? 'ಜನಸಂಖ್ಯೆ ಹುಡುಕಿ' : 'Population Finder',
             url: 'https://censusindia.gov.in/census.website/data/population-finder',
-            desc: 'Village/District data'
+            desc: isKannada ? 'ಗ್ರಾಮ/ಜಿಲ್ಲೆ ಡೇಟಾ' : 'Village/District data'
         },
         {
             icon: FileText,
-            label: 'Census Tables',
+            label: isKannada ? 'ಜನಗಣತಿ ಕೋಷ್ಟಕಗಳು' : 'Census Tables',
             url: 'https://censusindia.gov.in/census.website/data/census-tables',
             desc: '2011, 2001, 1991'
         },
         {
             icon: BarChart3,
-            label: 'Visualizations',
+            label: isKannada ? 'ದೃಶ್ಯೀಕರಣಗಳು' : 'Visualizations',
             url: 'https://censusindia.gov.in/census.website/data/data-visualizations',
-            desc: 'Charts & Maps'
+            desc: isKannada ? 'ಚಾರ್ಟ್ ಮತ್ತು ನಕ್ಷೆಗಳು' : 'Charts & Maps'
         },
         {
             icon: BookOpen,
-            label: 'Digital Library',
+            label: isKannada ? 'ಡಿಜಿಟಲ್ ಲೈಬ್ರರಿ' : 'Digital Library',
             url: 'https://censusindia.gov.in/nada/index.php/home',
-            desc: 'Census materials'
+            desc: isKannada ? 'ಜನಗಣತಿ ಸಾಮಗ್ರಿಗಳು' : 'Census materials'
         },
         {
             icon: Map,
-            label: 'District Handbooks',
+            label: isKannada ? 'ಜಿಲ್ಲಾ ಕೈಪಿಡಿಗಳು' : 'District Handbooks',
             url: 'https://karnataka.census.gov.in/districtcensus.php',
             desc: '2001 & 2011'
         },
         {
             icon: HelpCircle,
-            label: 'Census FAQs',
+            label: isKannada ? 'ಜನಗಣತಿ FAQ' : 'Census FAQs',
             url: 'https://censusindia.gov.in/census.website/CENSUS_ques',
             desc: '1872-2011'
         },
@@ -58,7 +68,7 @@ const QuickActions = ({ onQueryClick }) => {
     return (
         <div className="quick-actions">
             <div className="quick-queries">
-                <h4>🚀 Quick Queries</h4>
+                <h4>{isKannada ? '🚀 ತ್ವರಿತ ಪ್ರಶ್ನೆಗಳು' : '🚀 Quick Queries'}</h4>
                 <div className="query-buttons">
                     {quickQueries.map((item, idx) => (
                         <button
@@ -74,7 +84,7 @@ const QuickActions = ({ onQueryClick }) => {
             </div>
 
             <div className="resource-links">
-                <h4>📚 Official Resources</h4>
+                <h4>{isKannada ? '📚 ಅಧಿಕೃತ ಸಂಪನ್ಮೂಲಗಳು' : '📚 Official Resources'}</h4>
                 <div className="resource-grid">
                     {resources.map((item, idx) => (
                         <a

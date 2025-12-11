@@ -1,0 +1,178 @@
+/**
+ * Express server for Karnataka Census Chatbot
+ * Handles Gemini API proxy requests
+ */
+
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+
+// Load environment variables
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Environment variables
+const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY;
+
+/**
+ * Health check endpoint
+ */
+app.get('/api/health', (req, res) => {
+    const hasApiKey = !!GOOGLE_API_KEY;
+    res.json({
+        status: 'ok',
+        geminiConfigured: hasApiKey,
+        timestamp: new Date().toISOString()
+    });
+});
+
+/**
+ * Gemini API proxy endpoint
+ * POST /api/gemini
+ * Body: { prompt: string, retrievedFacts: array }
+ */
+app.post('/api/gemini', async (req, res) => {
+    try {
+        const { prompt, retrievedFacts } = req.body;
+
+        if (!prompt) {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: 'Prompt is required'
+            });
+        }
+
+        if (!GOOGLE_API_KEY) {
+            return res.status(503).json({
+                error: 'Service Unavailable',
+                message: 'Gemini API not configured. Please set GOOGLE_API_KEY in .env'
+            });
+        }
+
+        // Build context from retrieved facts
+        const factsContext = retrievedFacts && retrievedFacts.length > 0
+            ? `\n\nHere is the relevant Census 2011 data for Karnataka:\n${JSON.stringify(retrievedFacts.slice(0, 5), null, 2)}`
+            : '';
+
+        // Enhanced system prompt for intelligent census responses
+        const systemPrompt = `You are an expert assistant for Karnataka Census 2011 data. Your role is to provide accurate, insightful, and well-formatted answers about demographic data.
+
+IMPORTANT RULES:
+1. ONLY use the census data provided in the context - do not make up statistics
+2. Format numbers in Indian style (e.g., 61,09,529 for lakhs, 6.1 crore for crores)
+3. Use markdown formatting for better readability
+4. Provide insights and comparisons when relevant
+5. If data is not available, say so clearly
+6. Be concise but comprehensive
+7. Include relevant comparisons (e.g., compare to state average)
+8. Explain what metrics like "sex ratio" mean if asking about them
+
+When presenting data:
+- Use tables for comparisons
+- Use bullet points for lists
+- Bold important numbers
+- Add context (e.g., "which is above/below state average")`;
+
+        // Full prompt with context
+        const fullPrompt = `${systemPrompt}\n\nUser Question: ${prompt}${factsContext}\n\nProvide a helpful, accurate response based on the census data above.`;
+
+        // Call Google AI API with model fallback
+        const response = await callGoogleAI(fullPrompt);
+
+        res.json({
+            response,
+            source: 'gemini'
+        });
+
+    } catch (error) {
+        console.error('Gemini API Error:', error);
+        res.status(500).json({
+            error: 'Internal Server Error',
+            message: error.message || 'Failed to process request'
+        });
+    }
+});
+
+/**
+ * Call Google AI Studio API with model fallback
+ */
+async function callGoogleAI(prompt) {
+    // Gemini 2.5 models available on this API key
+    const modelsToTry = [
+        'gemini-2.5-flash',
+        'gemini-2.5-pro'
+    ];
+
+    let lastError = null;
+
+    for (const model of modelsToTry) {
+        try {
+            console.log(`Trying model: ${model}`);
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GOOGLE_API_KEY}`;
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [{ text: prompt }]
+                    }],
+                    generationConfig: {
+                        temperature: 0.7,
+                        topK: 40,
+                        topP: 0.95,
+                        maxOutputTokens: 2048
+                    },
+                    safetySettings: [
+                        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+                        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+                        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+                        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
+                    ]
+                })
+            });
+
+            if (!response.ok) {
+                const error = await response.json();
+                console.log(`Model ${model} failed:`, error.error?.message);
+                lastError = new Error(error.error?.message || 'API request failed');
+                continue;
+            }
+
+            const data = await response.json();
+
+            if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
+                console.log(`✅ Success with model: ${model}`);
+                return data.candidates[0].content.parts[0].text;
+            }
+
+            lastError = new Error('Invalid response structure');
+        } catch (err) {
+            console.log(`Model ${model} error:`, err.message);
+            lastError = err;
+        }
+    }
+
+    throw lastError || new Error('All Gemini models failed');
+}
+
+// Start server
+app.listen(PORT, () => {
+    console.log(`\n🚀 Server running on http://localhost:${PORT}`);
+    console.log(`📊 Health check: http://localhost:${PORT}/api/health`);
+
+    if (GOOGLE_API_KEY) {
+        console.log(`✅ Gemini API configured (using gemini-2.5-flash/pro)`);
+    } else {
+        console.log('⚠️  Gemini API not configured - running in offline mode');
+    }
+    console.log('');
+});
